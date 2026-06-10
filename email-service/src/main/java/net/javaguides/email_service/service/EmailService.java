@@ -115,7 +115,7 @@ public class EmailService {
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
             helper.setTo(order.getEmail());
             helper.setSubject("Your Order Confirmation - " + order.getOrderDTO().getOrderId());
-            helper.setText(htmlContent, true); // true indicates HTML
+            helper.setText1(htmlContent, true); // true indicates HTML
 
             // (Optional) Set the sender's email address
             // helper.setFrom("your_email@gmail.com");
