@@ -234,25 +234,10 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private void updatePriceAndValidateStock(OrderItemDTO orderItem, ProductResponseDto product) {
-        ProductVariantResponseDto selectedVariant = findMatchingVariant(product.getVariants(), orderItem.getVariantId());
-        if (selectedVariant != null) {
-            if (selectedVariant.getStockQuantity() < orderItem.getQuantity()) {
-                throw new OrderException("Insufficient stock for variantId: " + selectedVariant.getId(), HttpStatus.BAD_REQUEST);
-            }
-            if(selectedVariant.getPrice() != null){
-                orderItem.setPrice(selectedVariant.getPrice());
-                return;
-            }
-            orderItem.setPrice(product.getPrice());
+        if (product.getPrice() == null) {
+            throw new OrderException("Price not found for productId: " + orderItem.getProductId(), HttpStatus.BAD_REQUEST);
         }
-    }
-
-    private ProductVariantResponseDto findMatchingVariant(List<ProductVariantResponseDto> variants, Long variantId) {
-        if (variants == null) return null;
-        return variants.stream()
-                .filter(v -> v.getId().equals(variantId))
-                .findFirst()
-                .orElse(null);
+        orderItem.setPrice(product.getPrice());
     }
 
     private Order saveOrder(OrderDTO newOrder, OrderRequestDto orderRequestDto) {

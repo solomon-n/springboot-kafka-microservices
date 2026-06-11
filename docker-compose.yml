@@ -1,34 +1,48 @@
-version: '3.8'
+
+x-newrelic-env: &newrelic-env
+  NEW_RELIC_LICENSE_KEY: ${NEW_RELIC_LICENSE_KEY:?Set NEW_RELIC_LICENSE_KEY}
+  NEW_RELIC_API_KEY: ${NEW_RELIC_API_KEY:?Set NEW_RELIC_API_KEY}
+  NEW_RELIC_ACCOUNT_ID: ${NEW_RELIC_ACCOUNT_ID:?Set NEW_RELIC_ACCOUNT_ID}
+  NEW_RELIC_REGION: ${NEW_RELIC_REGION:-US}
+  NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_FORWARDING_CONTEXT_DATA_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_LOCAL_DECORATING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_METRICS_ENABLED: "true"
+  NEW_RELIC_LOG_FILE_NAME: STDOUT
+  NEW_RELIC_LOG_LEVEL: info
 
 services:
-  # Zookeeper (Required by Kafka)
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.3.1
-    container_name: zookeeper
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
+  # Redpanda (Kafka-compatible broker, no Zookeeper required)
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    container_name: redpanda
+    command:
+      - redpanda
+      - start
+      - --smp
+      - "1"
+      - --reserve-memory
+      - 0M
+      - --overprovisioned
+      - --node-id
+      - "0"
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:9092,OUTSIDE://0.0.0.0:29092
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:9092,OUTSIDE://localhost:29092
     ports:
-      - "2181:2181"
-    networks:
-      - shop-network
-
-  # Kafka
-  kafka:
-    image: confluentinc/cp-kafka:7.3.1
-    container_name: kafka
-    depends_on:
-      - zookeeper
-    ports:
-      - "9092:9092"    # Cổng cho các dịch vụ bên trong Docker
-      - "29092:29092"  # Cổng cho kết nối từ host
-    environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      - "9092:9092"    # Internal Docker clients
+      - "29092:29092"  # Host clients
+      - "9644:9644"    # Redpanda admin API
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - shop-network
 
@@ -119,11 +133,15 @@ services:
   eureka-server:
     image: springboot-kafka-microservices/eureka-server:latest
     container_name: eureka-server
+    env_file:
+      - .env
     depends_on:
-      - kafka
+      - redpanda
     ports:
       - "8761:8761"
     environment:
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-eureka-server
       SPRING_PROFILES_ACTIVE: docker
     networks:
       - shop-network
@@ -132,13 +150,17 @@ services:
   api-gateway:
     image: springboot-kafka-microservices/api-gateway:latest
     container_name: api-gateway
+    env_file:
+      - .env
     depends_on:
-      - kafka
+      - redpanda
       - eureka-server
     ports:
       - "9191:9191"
     environment:
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-api-gateway
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
       SPRING_PROFILES_ACTIVE: docker
     networks:
@@ -148,70 +170,21 @@ services:
   order-service:
     image: springboot-kafka-microservices/order-service:latest
     container_name: order-service
+    env_file:
+      - .env
     depends_on:
-      - kafka
+      - redpanda
       - mysql-order-service
       - eureka-server
     ports:
       - "8080:8080"
     environment:
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-order-service
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql-order-service:3306/order_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: root
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      SPRING_PROFILES_ACTIVE: docker
-    networks:
-      - shop-network
-
-  email-service:
-    image: springboot-kafka-microservices/email-service:latest
-    container_name: email-service
-    depends_on:
-      - kafka
-      - eureka-server
-    ports:
-      - "8086:8086"
-    environment:
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      SPRING_PROFILES_ACTIVE: docker
-    networks:
-      - shop-network
-
-  payment-service:
-    image: springboot-kafka-microservices/payment-service:latest
-    container_name: payment-service
-    depends_on:
-      - kafka
-      - mysql-payment-service
-      - eureka-server
-    ports:
-      - "8085:8085"
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-payment-service:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: root
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
-      SPRING_PROFILES_ACTIVE: docker
-    networks:
-      - shop-network
-
-  product-service:
-    image: springboot-kafka-microservices/product-service:latest
-    container_name: product-service
-    depends_on:
-      - kafka
-      - mysql-product-service
-      - eureka-server
-    ports:
-      - "8084:8084"
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-product-service:3306/product_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: root
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
       SPRING_PROFILES_ACTIVE: docker
       SPRING_REDIS_HOST: redis
@@ -220,20 +193,103 @@ services:
     networks:
       - shop-network
 
+  email-service:
+    image: springboot-kafka-microservices/email-service:latest
+    container_name: email-service
+    env_file:
+      - .env
+    depends_on:
+      - redpanda
+      - eureka-server
+    ports:
+      - "8086:8086"
+    environment:
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-email-service
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_MAIL_HOST: ${MAIL_HOST:-localhost}
+      SPRING_MAIL_PORT: ${MAIL_PORT:-1025}
+      SPRING_MAIL_USERNAME: ${MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+    networks:
+      - shop-network
+
+  payment-service:
+    image: springboot-kafka-microservices/payment-service:latest
+    container_name: payment-service
+    env_file:
+      - .env
+    depends_on:
+      - redpanda
+      - mysql-payment-service
+      - eureka-server
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-payment-service
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-payment-service:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      SPRING_KAFKA_ORDER_TOPIC_NAME: create_order_topic
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+      SPRING_REDIS_TIMEOUT: 60000
+    networks:
+      - shop-network
+
+  product-service:
+    image: springboot-kafka-microservices/product-service:latest
+    container_name: product-service
+    env_file:
+      - .env
+    depends_on:
+      - redpanda
+      - mysql-product-service
+      - eureka-server
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-product-service
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-product-service:3306/product_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+      SPRING_REDIS_TIMEOUT: 60000
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-local}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-local}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-local}
+    networks:
+      - shop-network
+
   stock-service:
     image: springboot-kafka-microservices/stock-service:latest
     container_name: stock-service
+    env_file:
+      - .env
     depends_on:
-      - kafka
+      - redpanda
       - mysql-stock-service
       - eureka-server
     ports:
       - "8081:8081"
     environment:
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-stock-service
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql-stock-service:3306/stock_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: root
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
       SPRING_PROFILES_ACTIVE: docker
     networks:
@@ -242,23 +298,28 @@ services:
   identity-service:
     image: springboot-kafka-microservices/identity-service:latest
     container_name: identity-service
+    env_file:
+      - .env
     depends_on:
-      - kafka
+      - redpanda
       - mysql-identity-service
       - eureka-server
     ports:
       - "9898:9898"
     environment:
+      <<: *newrelic-env
+      NEW_RELIC_APP_NAME: springboot-kafka-microservices-identity-service
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql-identity-service:3306/user_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: root
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
       SPRING_PROFILES_ACTIVE: docker
     networks:
       - shop-network
 
 volumes:
+  redpanda-data:
   mysql-order-service-data:
   mysql-identity-service-data:
   mysql-product-service-data:

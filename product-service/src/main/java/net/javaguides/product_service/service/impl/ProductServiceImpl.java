@@ -29,6 +29,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
@@ -65,20 +66,28 @@ public class ProductServiceImpl implements ProductService {
     @Transactional
     public ProductResponseDto saveProduct(CreateProductRequestDto createProductRequestDto) {
         try {
-            String publicId = System.currentTimeMillis() + "_" + createProductRequestDto.getMultipartFile().getOriginalFilename().replace(".jpg", "");
-            String preUrl = "https://res.cloudinary.com/" + cloudName + "/image/upload/" + publicId + "." + getFileExtension(createProductRequestDto.getMultipartFile());
+            MultipartFile multipartFile = createProductRequestDto.getMultipartFile();
+            boolean hasUpload = multipartFile != null && !multipartFile.isEmpty();
+            String imageUrl = createProductRequestDto.getImageUrl();
+
+            if (hasUpload) {
+                String originalFilename = multipartFile.getOriginalFilename();
+                String normalizedFilename = originalFilename != null ? originalFilename.replace(".jpg", "") : "product";
+                String publicId = System.currentTimeMillis() + "_" + normalizedFilename;
+                imageUrl = "https://res.cloudinary.com/" + cloudName + "/image/upload/" + publicId + "." + getFileExtension(multipartFile);
+                cloudinaryService.uploadFile(multipartFile, publicId);
+            } else if (!StringUtils.hasText(imageUrl)) {
+                throw new ProductException("Image URL or image file is required", HttpStatus.BAD_REQUEST);
+            }
 
             // Map DTO sang Product entity
             Product product = modelMapper.map(createProductRequestDto, Product.class);
             product.setId(UUID.randomUUID().toString());
-            product.setImageUrl(preUrl);
+            product.setImageUrl(imageUrl);
             Product savedProduct = productRepository.save(product);
 
             // Lưu sản phẩm vào cache
             productDAO.save(savedProduct);
-
-            // Upload ảnh lên Cloudinary (nên thực hiện sau khi lưu sản phẩm thành công)
-            cloudinaryService.uploadFile(createProductRequestDto.getMultipartFile(), publicId);
 
             return modelMapper.map(savedProduct, ProductResponseDto.class);
         } catch (Exception e) {

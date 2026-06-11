@@ -32,7 +32,7 @@ spring:
             - name: AuthenticationFilter
             - name: RoleBasedAccessFilter
               args:
-                requiredRoles: ADMIN, EMPLOYEE
+                requiredRoles: ADMINISTRATOR, EMPLOYEE
                 requiredPermissions: MANAGE_PRODUCTS
 
         # Route cho Order Service - Đặt hàng
@@ -66,7 +66,7 @@ spring:
             - name: AuthenticationFilter
             - name: RoleBasedAccessFilter
               args:
-                requiredRoles: EMPLOYEE, ADMIN
+                requiredRoles: EMPLOYEE, ADMINISTRATOR
 
         # Route cho PayPal Service
         - id: paypal-service
@@ -95,7 +95,13 @@ management:
       exposure:
         include: "*"
   tracing:
+    propagation:
+      type: w3c,b3
     sampling:
       probability: 1
+  zipkin:
+    tracing:
+      export:
+        enabled: ${ZIPKIN_TRACING_ENABLED:false}
 server:
   port: 9191

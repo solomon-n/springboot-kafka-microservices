@@ -7,10 +7,13 @@ import lombok.RequiredArgsConstructor;
 import net.javaguides.identity_service.config.CustomUserDetails;
 import net.javaguides.identity_service.dto.AuthRequest;
 import net.javaguides.identity_service.dto.SignUpRequest;
+import net.javaguides.identity_service.entity.Permission;
 import net.javaguides.identity_service.entity.Role;
 import net.javaguides.identity_service.entity.UserCredential;
+import net.javaguides.identity_service.enums.EPermission;
 import net.javaguides.identity_service.enums.ERole;
 import net.javaguides.identity_service.exception.AuthException;
+import net.javaguides.identity_service.repository.PermissionRepository;
 import net.javaguides.identity_service.repository.RoleRepository;
 import net.javaguides.identity_service.repository.UserCredentialRepository;
 import net.javaguides.identity_service.service.AuthService;
@@ -34,6 +37,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RoleRepository roleRepository;
+    private final PermissionRepository permissionRepository;
     private final AuthenticationManager authenticationManager;
 
     @Override
@@ -54,19 +58,14 @@ public class AuthServiceImpl implements AuthService {
                 roles.add(role);
             }else{
                 for (String roleName : signUpRequest.getRoles()) {
-                    ERole eRole;
-                    try {
-                        eRole = ERole.valueOf(roleName.toUpperCase());  // Chuyển vai trò sang chữ in hoa
-                    } catch (IllegalArgumentException e) {
-                        throw new RuntimeException("Invalid role name: " + roleName);
-                    }
-
+                    ERole eRole = resolveRole(roleName);
                     Role role = roleRepository.findByName(eRole)
                             .orElseThrow(() -> new RuntimeException("Role not found"));
                     roles.add(role);
                 }
             }
             userCredential.setRoles(roles);
+            userCredential.setPermissions(resolvePermissions(roles));
             userCredentialRepository.save(userCredential);
             return "User added to the system!";
         }catch(Exception e){
@@ -106,5 +105,54 @@ public class AuthServiceImpl implements AuthService {
 
     private boolean checkExistingUsername(String username){
         return userCredentialRepository.findByName(username).isPresent();
+    }
+
+    private ERole resolveRole(String roleName) {
+        String normalizedRoleName = roleName.toUpperCase();
+        if ("ADMIN".equals(normalizedRoleName)) {
+            return ERole.ADMINISTRATOR;
+        }
+        try {
+            return ERole.valueOf(normalizedRoleName);
+        } catch (IllegalArgumentException e) {
+            throw new RuntimeException("Invalid role name: " + roleName);
+        }
+    }
+
+    private Set<Permission> resolvePermissions(Set<Role> roles) {
+        Set<EPermission> permissionNames = new HashSet<>();
+
+        for (Role role : roles) {
+            switch (role.getName()) {
+                case ADMINISTRATOR -> permissionNames.addAll(Set.of(EPermission.values()));
+                case EMPLOYEE -> permissionNames.addAll(Set.of(
+                        EPermission.MANAGE_PRODUCTS,
+                        EPermission.MANAGE_INVENTORY,
+                        EPermission.PROCESS_ORDERS,
+                        EPermission.CANCEL_ORDERS,
+                        EPermission.MANAGE_RETURNS,
+                        EPermission.VIEW_ALL_ORDERS,
+                        EPermission.RESPOND_TO_CUSTOMER_QUERIES,
+                        EPermission.MANAGE_PROMOTIONS
+                ));
+                case CUSTOMER -> permissionNames.addAll(Set.of(
+                        EPermission.VIEW_PRODUCTS,
+                        EPermission.SEARCH_PRODUCTS,
+                        EPermission.PLACE_ORDERS,
+                        EPermission.VIEW_OWN_ORDERS,
+                        EPermission.RATE_PRODUCT,
+                        EPermission.EDIT_OWN_PROFILE
+                ));
+            }
+        }
+
+        Set<Permission> permissions = new HashSet<>();
+        for (EPermission permissionName : permissionNames) {
+            Permission permission = permissionRepository.findByName(permissionName)
+                    .orElseThrow(() -> new RuntimeException("Permission not found: " + permissionName));
+            permissions.add(permission);
+        }
+
+        return permissions;
     }
 }

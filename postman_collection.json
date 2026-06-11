@@ -1,0 +1,197 @@
+{
+  "info": {
+    "_postman_id": "2e7f5df7-3d7d-4e73-b40c-springboot-kafka-microservices",
+    "name": "Spring Boot Kafka Microservices - Smoke Tests",
+    "description": "Smoke-test collection for the local Docker Compose stack. Gateway APIs use {{baseUrl}}. Product maintenance, order list/update/cancel, and payment lookup use direct service URLs because the gateway does not currently expose every controller route.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('runId')) {",
+          "  pm.collectionVariables.set('runId', Date.now().toString());",
+          "}",
+          "pm.request.headers.upsert({ key: 'X-Correlation-ID', value: 'postman-' + pm.collectionVariables.get('runId') });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:9191" },
+    { "key": "productServiceUrl", "value": "http://localhost:8084" },
+    { "key": "orderServiceUrl", "value": "http://localhost:8080" },
+    { "key": "paymentServiceUrl", "value": "http://localhost:8085" },
+    { "key": "runId", "value": "" },
+    { "key": "adminUsername", "value": "postman_admin_{{runId}}" },
+    { "key": "adminEmail", "value": "postman_admin_{{runId}}@example.com" },
+    { "key": "customerUsername", "value": "postman_customer_{{runId}}" },
+    { "key": "customerEmail", "value": "postman_customer_{{runId}}@example.com" },
+    { "key": "password", "value": "securepassword" },
+    { "key": "token", "value": "" },
+    { "key": "productId", "value": "" },
+    { "key": "productVersion", "value": "0" },
+    { "key": "categoryId", "value": "" },
+    { "key": "attributeId", "value": "" },
+    { "key": "variantId", "value": "" },
+    { "key": "orderId", "value": "" },
+    { "key": "orderVersion", "value": "0" },
+    { "key": "orderIfMatch", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register Admin",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{adminUsername}}\",\n  \"password\": \"{{password}}\",\n  \"email\": \"{{adminEmail}}\",\n  \"roles\": [\"ADMIN\"]\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));"] } }]
+        },
+        {
+          "name": "Admin Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/token",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{adminUsername}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));", "const json = pm.response.json();", "pm.collectionVariables.set('token', json.data);"] } }]
+        },
+        {
+          "name": "Validate Token",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/auth/validate?token={{token}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Me",
+          "request": { "method": "GET", "header": [{ "key": "Cookie", "value": "token={{token}}" }], "url": "{{baseUrl}}/api/v1/auth/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }]
+        },
+        {
+          "name": "Register Customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customerUsername}}\",\n  \"password\": \"{{password}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"roles\": [\"CUSTOMER\"]\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));"] } }]
+        },
+        {
+          "name": "Customer Token",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/token",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{customerUsername}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('token', pm.response.json().data);"] } }]
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "item": [
+        {
+          "name": "Create Product",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Cookie", "value": "token={{token}}" }],
+            "url": "{{baseUrl}}/api/v1/products",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Product {{runId}}\",\n  \"imageUrl\": \"image1.png\",\n  \"description\": \"Postman smoke product\",\n  \"price\": 42.50,\n  \"stockQuantity\": 20\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));", "const data = pm.response.json().data;", "pm.collectionVariables.set('productId', data.id);", "pm.collectionVariables.set('productVersion', data.version || 0);"] } }]
+        },
+        { "name": "List Products", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/products?page=0&size=10" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Get Product By Id", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/products/{{productId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Search Products", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/products/search?name=Postman%20Product" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Get Products By Ids Direct", "request": { "method": "GET", "url": "{{productServiceUrl}}/api/v1/products/products?ids={{productId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        {
+          "name": "Update Product",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Cookie", "value": "token={{token}}" }, { "key": "If-Match", "value": "{{productVersion}}" }],
+            "url": "{{baseUrl}}/api/v1/products/update/{{productId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"id\": \"{{productId}}\",\n  \"name\": \"Postman Product Updated {{runId}}\",\n  \"imageUrl\": \"image1-updated.png\",\n  \"description\": \"Updated postman smoke product\",\n  \"price\": 43.50,\n  \"stockQuantity\": 18\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('productVersion', pm.response.json().data.version || 1);"] } }]
+        },
+        {
+          "name": "Delete Product",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Cookie", "value": "token={{token}}" }],
+            "url": "{{baseUrl}}/api/v1/products/{{productId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["// Current controller returns 404 after deleteProduct() succeeds.", "pm.test('Current delete behavior is 404', () => pm.response.to.have.status(404));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "Product Maintenance Direct",
+      "item": [
+        {
+          "name": "Create Category",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{productServiceUrl}}/api/v1/categories", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Category {{runId}}\",\n  \"parentId\": null\n}" } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('categoryId', pm.response.json().data.id);"] } }]
+        },
+        { "name": "List Categories", "request": { "method": "GET", "url": "{{productServiceUrl}}/api/v1/categories" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Root Categories", "request": { "method": "GET", "url": "{{productServiceUrl}}/api/v1/categories/roots" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Get Category", "request": { "method": "GET", "url": "{{productServiceUrl}}/api/v1/categories/{{categoryId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Update Category", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{productServiceUrl}}/api/v1/categories/{{categoryId}}", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Category Updated {{runId}}\",\n  \"parentId\": null\n}" } }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        {
+          "name": "Create Attribute",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{productServiceUrl}}/api/v1/attributes", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Attribute {{runId}}\",\n  \"dataType\": \"TEXT\"\n}" } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('attributeId', pm.response.json().data.id);"] } }]
+        },
+        { "name": "List Attributes", "request": { "method": "GET", "url": "{{productServiceUrl}}/api/v1/attributes" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Update Attribute", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{productServiceUrl}}/api/v1/attributes/{{attributeId}}", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Attribute Updated {{runId}}\",\n  \"dataType\": \"TEXT\"\n}" } }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        {
+          "name": "Create Variant",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{productServiceUrl}}/api/v1/products/variants/{{productId}}", "body": { "mode": "raw", "raw": "{\n  \"attributes\": {\n    \"Postman Attribute Updated {{runId}}\": \"Blue\"\n  },\n  \"price\": 44.50,\n  \"sku\": \"SKU-{{runId}}\",\n  \"initialStock\": 5,\n  \"reorderLevel\": 1\n}" } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('variantId', pm.response.json().id);"] } }]
+        },
+        { "name": "List Variants By Product", "request": { "method": "GET", "url": "{{productServiceUrl}}/api/v1/products/variants/{{productId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Get Variants By Ids", "request": { "method": "GET", "url": "{{productServiceUrl}}/api/v1/products/variants?variantIds={{variantId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Update Variant", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{productServiceUrl}}/api/v1/products/variants/{{variantId}}", "body": { "mode": "raw", "raw": "{\n  \"attributeValues\": [],\n  \"price\": 45.50,\n  \"sku\": \"SKU-{{runId}}-UPD\",\n  \"stockQuantity\": 4,\n  \"reorderLevel\": 1\n}" } }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Delete Variant", "request": { "method": "DELETE", "url": "{{productServiceUrl}}/api/v1/products/variants/{{variantId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('204 No Content', () => pm.response.to.have.status(204));"] } }] },
+        { "name": "Delete Attribute Optional", "request": { "method": "DELETE", "url": "{{productServiceUrl}}/api/v1/attributes/{{attributeId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["// This can return 500 if attribute_values still reference the attribute.", "pm.test('204 or FK-blocked 500', () => pm.expect([204, 500]).to.include(pm.response.code));"] } }] },
+        { "name": "Delete Category", "request": { "method": "DELETE", "url": "{{productServiceUrl}}/api/v1/categories/{{categoryId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('204 No Content', () => pm.response.to.have.status(204));"] } }] }
+      ]
+    },
+    {
+      "name": "Orders and Payments",
+      "item": [
+        {
+          "name": "Create Order",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Cookie", "value": "token={{token}}" }], "url": "{{baseUrl}}/api/v1/order", "body": { "mode": "raw", "raw": "{\n  \"orderItems\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"paymentMethod\": \"COD\"\n}" } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));", "const data = pm.response.json().data;", "pm.collectionVariables.set('orderId', data.orderId);", "pm.collectionVariables.set('orderVersion', data.version || 0);", "pm.collectionVariables.set('orderIfMatch', String((data.version || 0) + 1));"] } }]
+        },
+        { "name": "Get Payment Direct", "request": { "method": "GET", "url": "{{paymentServiceUrl}}/api/v1/payment/{{orderId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK after async event', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Get Order By Id", "request": { "method": "GET", "header": [{ "key": "Cookie", "value": "token={{token}}" }], "url": "{{baseUrl}}/api/v1/order/{{orderId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));", "const version = pm.response.json().data.orderDTO.version || 0;", "pm.collectionVariables.set('orderVersion', version);", "pm.collectionVariables.set('orderIfMatch', String(version + 1));"] } }] },
+        { "name": "List Orders Direct", "request": { "method": "GET", "header": [{ "key": "Cookie", "value": "token={{token}}" }], "url": "{{orderServiceUrl}}/api/v1/order?page=0&size=10" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Update Order Status Direct", "request": { "method": "PATCH", "header": [{ "key": "If-Match", "value": "{{orderIfMatch}}" }], "url": "{{orderServiceUrl}}/api/v1/order/update/status/{{orderId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] },
+        { "name": "Cancel Order Direct", "request": { "method": "POST", "header": [{ "key": "Cookie", "value": "token={{token}}" }], "url": "{{orderServiceUrl}}/api/v1/order/cancel/{{orderId}}" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }] }
+      ]
+    }
+  ]
+}

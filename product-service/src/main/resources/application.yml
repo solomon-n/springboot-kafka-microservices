@@ -57,5 +57,11 @@ management:
       exposure:
         include: "*"
   tracing:
+    propagation:
+      type: w3c,b3
     sampling:
       probability: 1
+  zipkin:
+    tracing:
+      export:
+        enabled: ${ZIPKIN_TRACING_ENABLED:false}
