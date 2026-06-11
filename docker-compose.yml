@@ -8,7 +8,8 @@ x-newrelic-env: &newrelic-env
   NEW_RELIC_APPLICATION_LOGGING_ENABLED: "true"
   NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "true"
   NEW_RELIC_APPLICATION_LOGGING_FORWARDING_CONTEXT_DATA_ENABLED: "true"
-  NEW_RELIC_APPLICATION_LOGGING_LOCAL_DECORATING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_FORWARDING_CONTEXT_DATA_INCLUDE: "correlation.id,correlationId,request.id,requestId,http.request.method,httpRequestMethod,http.method,httpMethod,http.route,httpRoute,http.response.status_code,httpResponseStatusCode,http.status_code,httpStatusCode,url.path,urlPath,url.query,urlQuery,http.target,httpTarget,event.duration_ms,eventDurationMs,client.address,clientAddress,network.client.ip,clientIp,user_agent.original,userAgentOriginal,error.type,errorType,trace.id,traceId,span.id,spanId"
+  NEW_RELIC_APPLICATION_LOGGING_LOCAL_DECORATING_ENABLED: "false"
   NEW_RELIC_APPLICATION_LOGGING_METRICS_ENABLED: "true"
   NEW_RELIC_LOG_FILE_NAME: STDOUT
   NEW_RELIC_LOG_LEVEL: info

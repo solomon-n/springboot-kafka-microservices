@@ -51,12 +51,19 @@ public class HttpLoggingFilter extends OncePerRequestFilter {
             throw ex;
         } finally {
             putIfPresent("http.route", route(request));
+            putIfPresent("httpRoute", route(request));
+            putIfPresent("http.response.status_code", String.valueOf(response.getStatus()));
+            putIfPresent("httpResponseStatusCode", String.valueOf(response.getStatus()));
             putIfPresent("http.status_code", String.valueOf(response.getStatus()));
             putIfPresent("http.statusCode", String.valueOf(response.getStatus()));
-            putIfPresent("event.duration_ms", String.valueOf((System.nanoTime() - startedAt) / 1_000_000));
+            putIfPresent("httpStatusCode", String.valueOf(response.getStatus()));
+            String durationMs = String.valueOf((System.nanoTime() - startedAt) / 1_000_000);
+            putIfPresent("event.duration_ms", durationMs);
+            putIfPresent("eventDurationMs", durationMs);
             putTraceContext(request);
             if (error != null) {
                 putIfPresent("error.type", error.getClass().getName());
+                putIfPresent("errorType", error.getClass().getName());
             }
             LOGGER.info("http.server.request.completed");
             restoreContext(previousContext);
@@ -67,12 +74,25 @@ public class HttpLoggingFilter extends OncePerRequestFilter {
         putIfPresent("correlation.id", correlationId);
         putIfPresent("correlationId", correlationId);
         putIfPresent("request.id", firstNonBlank(request.getHeader(REQUEST_ID_HEADER), correlationId));
+        putIfPresent("requestId", firstNonBlank(request.getHeader(REQUEST_ID_HEADER), correlationId));
         putIfPresent("http.method", request.getMethod());
+        putIfPresent("httpMethod", request.getMethod());
         putIfPresent("http.request.method", request.getMethod());
+        putIfPresent("httpRequestMethod", request.getMethod());
         putIfPresent("url.path", request.getRequestURI());
-        putIfPresent("http.target", requestTarget(request));
-        putIfPresent("network.client.ip", clientIp(request));
+        putIfPresent("urlPath", request.getRequestURI());
+        putIfPresent("url.query", request.getQueryString());
+        putIfPresent("urlQuery", request.getQueryString());
+        String target = requestTarget(request);
+        putIfPresent("http.target", target);
+        putIfPresent("httpTarget", target);
+        String clientIp = clientIp(request);
+        putIfPresent("client.address", clientIp);
+        putIfPresent("clientAddress", clientIp);
+        putIfPresent("network.client.ip", clientIp);
+        putIfPresent("clientIp", clientIp);
         putIfPresent("user_agent.original", request.getHeader("User-Agent"));
+        putIfPresent("userAgentOriginal", request.getHeader("User-Agent"));
         putTraceContext(request);
     }
 
